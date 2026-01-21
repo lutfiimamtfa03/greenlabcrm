@@ -1,8 +1,5 @@
 {
-  "/login/page": "app/login/page.js",
-  "/prospek/page": "app/prospek/page.js",
+  "/dashboard/page": "app/dashboard/page.js",
   "/page": "app/page.js",
-  "/pengaturan/integrasi/page": "app/pengaturan/integrasi/page.js",
-  "/pengaturan/teams/page": "app/pengaturan/teams/page.js",
-  "/obrolan/page": "app/obrolan/page.js"
+  "/pengaturan/sales-config/page": "app/pengaturan/sales-config/page.js"
 }

@@ -1,47 +1,54 @@
-import { getApps, initializeApp, getApp, App, credential } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
-import { getFirestore } from 'firebase-admin/firestore';
-import { getStorage } from 'firebase-admin/storage';
-import { getFunctions } from 'firebase-admin/functions';
+import { App, getApps, initializeApp, cert, applicationDefault } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
+import { getFirestore } from "firebase-admin/firestore";
+import { getStorage } from "firebase-admin/storage";
+import { getFunctions } from "firebase-admin/functions";
+import fs from "node:fs";
 
-const ADMIN_APP_NAME = 'greenlab-crm-admin';
+const ADMIN_APP_NAME = "greenlab-crm-admin";
 
-function getAdminApp(): App {
-  // Check if the named app already exists to prevent re-initialization.
-  const existingApp = getApps().find(app => app.name === ADMIN_APP_NAME);
-  if (existingApp) {
-    return existingApp;
-  }
-
-  // Determine projectId from environment variables, in order of preference.
-  const projectId = process.env.FIREBASE_PROJECT_ID || 
-                    process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 
-                    process.env.GCLOUD_PROJECT;
-
-  const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
-
-  let cred;
-  if (serviceAccountJson) {
-    try {
-      // If the service account key is provided, use it.
-      const serviceAccount = JSON.parse(serviceAccountJson);
-      cred = credential.cert(serviceAccount);
-    } catch (error) {
-      console.error("Failed to parse FIREBASE_SERVICE_ACCOUNT_KEY. Falling back to Application Default Credentials.", error);
-      cred = credential.applicationDefault();
-    }
-  } else {
-    // Otherwise, use Application Default Credentials (common in GCP environments).
-    cred = credential.applicationDefault();
-  }
-
-  return initializeApp({
-    credential: cred,
-    projectId: projectId, // Explicitly set the project ID
-  }, ADMIN_APP_NAME);
+function getProjectId() {
+  return (
+    process.env.FIREBASE_PROJECT_ID ||
+    process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ||
+    process.env.GCLOUD_PROJECT ||
+    ""
+  );
 }
 
-// A helper function to get the Firebase admin services
+function getServiceAccountFromEnv(): any | null {
+  const json = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+  if (json) return JSON.parse(json);
+
+  const path = process.env.FIREBASE_SERVICE_ACCOUNT_PATH;
+  if (path && fs.existsSync(path)) {
+    return JSON.parse(fs.readFileSync(path, "utf8"));
+  }
+
+  return null;
+}
+
+function getAdminApp(): App {
+  const existing = getApps().find((a) => a.name === ADMIN_APP_NAME);
+  if (existing) return existing;
+
+  const projectId = getProjectId();
+  const sa = getServiceAccountFromEnv();
+
+  if (sa) {
+    return initializeApp(
+      { credential: cert(sa), projectId },
+      ADMIN_APP_NAME
+    );
+  }
+
+  // terakhir: kalau kamu beneran di environment GCP yang punya ADC
+  return initializeApp(
+    { credential: applicationDefault(), projectId },
+    ADMIN_APP_NAME
+  );
+}
+
 export const getAdminServices = () => {
   const app = getAdminApp();
   return {
@@ -53,16 +60,11 @@ export const getAdminServices = () => {
   };
 };
 
-/**
- * Safely retrieves the backend Firebase Project ID from the initialized admin app.
- * @returns {string | undefined} The backend Project ID or undefined if not found.
- */
-export function getBackendFirebaseProjectId(): string | undefined {
-    try {
-        const adminApp = getAdminApp();
-        return adminApp.options.projectId;
-    } catch (e) {
-        console.error("Could not retrieve backend project ID:", e);
-        return undefined;
-    }
+export function getBackendFirebaseProjectId(): string | null {
+  try {
+    const app = getAdminApp();
+    return (app.options.projectId as string) || null;
+  } catch {
+    return null;
+  }
 }
