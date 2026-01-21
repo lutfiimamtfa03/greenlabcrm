@@ -1,6 +1,5 @@
-
 // src/lib/server/auth-utils.ts
-import { getAdminServices } from '@/lib/firebase/server-app';
+import { getAdminServices, getBackendFirebaseProjectId } from '@/lib/firebase/server-app';
 import type { UserProfile } from '../firestore/types';
 
 export class AuthError extends Error {
@@ -26,11 +25,17 @@ async function verifyTokenAndGetUser(request: Request): Promise<{ uid: string }>
         const decodedToken = await getAdminServices().auth.verifyIdToken(token);
         return { uid: decodedToken.uid };
     } catch (error: any) {
-        console.error("Token verification failed:", error.code, error.message);
+        // Dynamically get the project ID the backend is configured with.
+        const backendProjectId = getBackendFirebaseProjectId();
+
         // Check for the specific audience mismatch error to provide a clearer message.
         if (error.code === 'auth/argument-error' && error.message.includes('aud')) {
-             throw new AuthError(`Forbidden: Firebase project mismatch. The frontend app and backend server are configured for different Firebase projects.`, 403);
+            const aud = error.message.match(/got "([^"]+)"/)?.[1] || 'unknown';
+            const errorMessage = `Forbidden: Firebase project mismatch. The frontend token is for project "${aud}" but the backend is configured for project "${backendProjectId}". Ensure NEXT_PUBLIC_FIREBASE_PROJECT_ID and the backend's project ID are the same.`;
+            throw new AuthError(errorMessage, 403);
         }
+        
+        console.error("Token verification failed:", error.code, error.message);
         throw new AuthError(`Forbidden: Invalid authentication token. Reason: ${error.code || error.message}`, 403);
     }
 }

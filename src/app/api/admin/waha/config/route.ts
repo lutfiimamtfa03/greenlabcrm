@@ -4,7 +4,6 @@ import { verifySuperAdmin, AuthError } from '@/lib/server/auth-utils';
 import { getAdminServices, getBackendFirebaseProjectId } from '@/lib/firebase/server-app';
 import type { IntegrationSettings } from '@/lib/firestore/types';
 import { createAuditLog } from '@/lib/server/audit';
-import { firebaseConfig } from '@/firebase/config';
 
 export const runtime = 'nodejs';
 
@@ -16,6 +15,8 @@ export const runtime = 'nodejs';
  */
 export async function GET(request: Request) {
   const backendFirebaseProjectId = getBackendFirebaseProjectId();
+  const frontendFirebaseProjectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
+
   try {
     await verifySuperAdmin(request);
     
@@ -32,17 +33,18 @@ export async function GET(request: Request) {
     return NextResponse.json({ 
         ...status, 
         debug: {
-            backendFirebaseProjectId,
-            frontendFirebaseProjectId: firebaseConfig.projectId
+            backendFirebaseProjectId: backendFirebaseProjectId || 'Not set or inferred',
+            frontendFirebaseProjectId: frontendFirebaseProjectId || 'Not set',
+            isMismatch: !!(backendFirebaseProjectId && frontendFirebaseProjectId && backendFirebaseProjectId !== frontendFirebaseProjectId),
         } 
     }, { status: 200 });
 
   } catch (error: any) {
     if (error.name === 'AuthError') {
-        return NextResponse.json({ error: error.message, debug: { backendFirebaseProjectId, frontendFirebaseProjectId: firebaseConfig.projectId } }, { status: error.status });
+        return NextResponse.json({ error: error.message, debug: { backendFirebaseProjectId, frontendFirebaseProjectId } }, { status: error.status });
     }
     console.error('Error fetching WAHA config status:', error);
-    return NextResponse.json({ error: 'Internal Server Error', debug: { backendFirebaseProjectId, frontendFirebaseProjectId: firebaseConfig.projectId } }, { status: 500 });
+    return NextResponse.json({ error: 'Internal Server Error', debug: { backendFirebaseProjectId, frontendFirebaseProjectId } }, { status: 500 });
   }
 }
 
@@ -52,6 +54,8 @@ export async function GET(request: Request) {
  */
 export async function POST(request: Request) {
     let userUid: string | undefined;
+    const backendFirebaseProjectId = getBackendFirebaseProjectId();
+    
     try {
         const { uid } = await verifySuperAdmin(request);
         userUid = uid;
@@ -85,7 +89,6 @@ export async function POST(request: Request) {
         return NextResponse.json({ message: 'Configuration saved successfully.' });
 
     } catch (error: any) {
-        const backendFirebaseProjectId = getBackendFirebaseProjectId();
         const message = error.message || 'An unknown error occurred.';
          if (userUid) {
             await createAuditLog({

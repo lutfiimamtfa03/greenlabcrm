@@ -13,30 +13,31 @@ function getAdminApp(): App {
     return existingApp;
   }
 
-  // This is a more forceful method to ensure the correct project ID is used.
-  // It attempts to modify the service account from the environment in memory before initializing.
-  try {
-    const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
-    if (serviceAccountJson) {
+  // Determine projectId from environment variables, in order of preference.
+  const projectId = process.env.FIREBASE_PROJECT_ID || 
+                    process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 
+                    process.env.GCLOUD_PROJECT;
+
+  const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+
+  let cred;
+  if (serviceAccountJson) {
+    try {
+      // If the service account key is provided, use it.
       const serviceAccount = JSON.parse(serviceAccountJson);
-      
-      // Explicitly override the project_id to match the frontend.
-      serviceAccount.project_id = 'studio-7786152721-d1bea';
-      
-      return initializeApp({
-        credential: credential.cert(serviceAccount),
-        // We also specify the projectId here for good measure.
-        projectId: 'studio-7786152721-d1bea',
-      }, ADMIN_APP_NAME);
+      cred = credential.cert(serviceAccount);
+    } catch (error) {
+      console.error("Failed to parse FIREBASE_SERVICE_ACCOUNT_KEY. Falling back to Application Default Credentials.", error);
+      cred = credential.applicationDefault();
     }
-  } catch (error) {
-      console.error("Could not initialize admin app with modified service account, falling back.", error);
+  } else {
+    // Otherwise, use Application Default Credentials (common in GCP environments).
+    cred = credential.applicationDefault();
   }
 
-  // Fallback to the previous method if the environment variable is not available or fails parsing.
-  // This explicitly sets the project ID for the Admin SDK.
   return initializeApp({
-    projectId: 'studio-7786152721-d1bea',
+    credential: cred,
+    projectId: projectId, // Explicitly set the project ID
   }, ADMIN_APP_NAME);
 }
 
@@ -53,31 +54,15 @@ export const getAdminServices = () => {
 };
 
 /**
- * Safely retrieves the backend Firebase Project ID.
- * It first tries to get it from the initialized admin app's options.
- * If that fails, it attempts to parse it from the FIREBASE_SERVICE_ACCOUNT_KEY environment variable.
- * @returns {string | null} The backend Project ID or null if not found.
+ * Safely retrieves the backend Firebase Project ID from the initialized admin app.
+ * @returns {string | undefined} The backend Project ID or undefined if not found.
  */
-export function getBackendFirebaseProjectId(): string | null {
+export function getBackendFirebaseProjectId(): string | undefined {
     try {
         const adminApp = getAdminApp();
-        const projectIdFromApp = adminApp.options.projectId;
-        if (projectIdFromApp) {
-            return projectIdFromApp;
-        }
+        return adminApp.options.projectId;
     } catch (e) {
-        // Continue to the next method if getting the app fails
+        console.error("Could not retrieve backend project ID:", e);
+        return undefined;
     }
-    
-    try {
-        const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
-        if (serviceAccountJson) {
-            const serviceAccount = JSON.parse(serviceAccountJson);
-            return serviceAccount.project_id || null;
-        }
-    } catch (error) {
-        console.error("Could not parse FIREBASE_SERVICE_ACCOUNT_KEY:", error);
-    }
-    
-    return null;
 }
